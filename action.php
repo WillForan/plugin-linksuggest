@@ -1,6 +1,7 @@
 <?php
 
 use dokuwiki\Extension\Event;
+use dokuwiki\Search\MetadataSearch;
 
 /**
  * DokuWiki Plugin linksuggest (Action Component)
@@ -105,6 +106,16 @@ class action_plugin_linksuggest extends DokuWiki_Action_Plugin {
             $matchedPages = $this->search_pages($entered_ns, $entered_page, $has_hash);
         }
 
+        if ($hash === null && $q !== '' && strpos($q, '.') === false && substr($q, 0, 1) !== '~') {
+            // get a list of all page ids we've already collected so we dont double any of them
+            $existing_ids = [];
+            foreach ($matchedPages as $page) {
+                $existing_ids[$page['id']] = true;
+            }
+            $quicksearchPages = $this->quicksearch_pages($q, $existing_ids);
+            $matchedPages = array_merge($matchedPages, $quicksearchPages);
+        }
+
         $data_suggestions = [];
         $link = '';
 
@@ -133,10 +144,17 @@ class action_plugin_linksuggest extends DokuWiki_Action_Plugin {
                     $trailing = ':';
                 }
 
+                $suggestionNs = $entered_ns . $trailing;
+                // quicksearch suggestisons can skip iterative :namespace:... so build directly
+                // why not do this for all matches? allows for relative linking
+                if (!empty($entry['quicksearch'])) {
+                    $suggestionNs = $entry['ns'] ? $entry['ns'] . ':' : ':';
+                }
+
                 $data_suggestions[] = [
                     'id' => noNS($entry['id']),
                     //return literally ns what user has typed in before page name/namespace name that is suggested
-                    'ns' => $entered_ns . $trailing,
+                    'ns' => $suggestionNs,
                     'type' => $entry['type'], // d/f
                     'title' => $entry['title'] ?? '', //namespace have no title, for pages sometimes no title
                     'rootns' => $entry['ns'] ? 0 : 1,
@@ -278,6 +296,38 @@ class action_plugin_linksuggest extends DokuWiki_Action_Plugin {
 
         return $data;
     }
+
+    /**
+     * Search headers for links to suggested based on query.
+     *
+     * @param string $query used to search page titles
+     * @param array $existing_ids to exclude, avoid repeating already matched
+     * @return array of assoc array matched id,ns,type,title
+     */
+    protected function quicksearch_pages(string $query, array $existing_ids): array {
+        $quicksearchPages = array_slice(
+            (new MetadataSearch())->pageLookup($query, true, true),
+            0,
+            50,
+            true
+        );
+        $suggestions = [];
+        foreach ($quicksearchPages as $pageId => $title) {
+            // skip pages already found by default name search
+            if (isset($existing_ids[$pageId])) { continue; }
+
+            $suggestions[] = [
+                'id' => $pageId,
+                'ns' => getNS($pageId),
+                'type' => 'f',
+                'title' => $title,
+                'quicksearch' => true,
+            ];
+        }
+
+        return $suggestions;
+    }
+
 
     /**
      * List available media

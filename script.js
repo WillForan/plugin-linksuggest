@@ -29,7 +29,7 @@ function linksuggest_init($editor) {
 
     $editor.textcomplete([
         { //page search
-            match:    /\[{2}([\w\-.:~]*)$/,
+            match:    /\[{2}([\w\-.:~ ]*)$/,
             search:   function (term, callback) {
                 if ($editor.data('linksuggest_off') === 1) {
                     callback([]);
